@@ -332,6 +332,21 @@
   #loader .ld-bar { width: min(240px, 60vw); height: 2px; background: rgba(255,255,255,.15); overflow: hidden; }
   #loader .ld-bar span { display: block; height: 100%; width: 40%; background: var(--brass); animation: ldrun 1.2s ease-in-out infinite; }
   @keyframes ldrun { from { transform: translateX(-100%); } to { transform: translateX(260%); } }
+  /* Loader 2: eight photo slices revealed clockwise around the two travellers */
+  #intro { position: fixed; inset: 0; z-index: 99; background: #0b1620; overflow: hidden; transition: opacity .8s ease, visibility .8s; }
+  #intro.gone { opacity: 0; visibility: hidden; }
+  #intro .sl { position: absolute; inset: 0; background-size: cover; background-position: center; opacity: 0; transform: scale(.94); transform-origin: 50% 50%; transition: opacity .45s ease, transform .6s cubic-bezier(.2,.7,.2,1); }
+  #intro .sl.on { opacity: 1; transform: none; }
+  #intro .sl.ph { background-image: linear-gradient(135deg, #1f4d3a, #2c4f63); }
+  #intro svg.grid { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  #intro svg.grid line { stroke: rgba(11,22,32,.9); stroke-width: 3; vector-effect: non-scaling-stroke; }
+  #intro svg.grid line.hand { stroke: var(--brass); stroke-width: 2.5; }
+  #intro .center { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; gap: 10px; }
+  #intro .faces { position: relative; width: clamp(150px, 30vmin, 300px); aspect-ratio: 1; border-radius: 16px; overflow: hidden; background: #0b1620; border: 3px solid var(--brass); box-shadow: 0 0 0 8px rgba(11,22,32,.85), 0 20px 50px rgba(0,0,0,.6); }
+  #intro .faces img, #intro .faces .ph { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity .15s linear; }
+  #intro .faces .on { opacity: 1; }
+  #intro .faces .ph { display: flex; align-items: center; justify-content: center; color: var(--brass); font-size: 3rem; background: #14202a; }
+  #intro .pct { font-family: var(--display); font-size: 1.3rem; color: var(--mist); background: rgba(11,22,32,.85); padding: 2px 14px; border-radius: 999px; min-width: 4.2em; text-align: center; }
   /* Boards: bigger, animated on hover */
   .track-wrap { --pic: clamp(180px, 27vh, 320px) !important; }
   .station { flex: 0 0 min(58vw, 500px) !important; }
@@ -361,20 +376,124 @@
 <div id="loader" aria-hidden="true"><div class="ld-name">Spiti</div><div class="ld-bar"><span></span></div></div>
 <script>
 (function () {
-  var L = document.getElementById("loader"), t0 = Date.now(), done = false;
-  document.documentElement.classList.add("loading");
-  function imagesReady() { return [].every.call(document.images, function (i) { return i.complete && (i.naturalWidth > 0 || i.naturalHeight === 0); }); }
-  function finish() {
-    if (done) return; done = true;
-    L.classList.add("gone");
-    document.documentElement.classList.remove("loading");
-    setTimeout(function () { if (L.parentNode) L.parentNode.removeChild(L); }, 900);
+  /* ===== Loading screens =====
+     Loader 1 (simple bar) downloads the 16 pictures; loader 2 shows them.
+     Put the pictures in a folder named "loader" next to index.html:
+       background1.jpg ... background8.jpg  -> the 8 slices, clockwise from the top
+       look1.jpg ... look8.jpg              -> the two of you looking: 1 up, 2 up-right, 3 right,
+                                               4 down-right, 5 down, 6 down-left, 7 left, 8 up-left
+     Missing pictures are replaced by placeholders. */
+  var DIR = "loader/";
+  var MIN_MS = 2000;      /* loader 2 lasts at least this long */
+  var PRELOAD_MAX = 8000; /* loader 1 gives up waiting for pictures after this */
+
+  var root = document.documentElement, L = document.getElementById("loader"), t0 = Date.now();
+  root.classList.add("loading");
+  var ARROWS = ["↑", "↗", "→", "↘", "↓", "↙", "←", "↖"];
+  /* Outer corners/edge midpoints in clockwise order from the top (percent of the screen) */
+  var P = [[50,0],[100,0],[100,50],[100,100],[50,100],[0,100],[0,50],[0,0]];
+
+  function load(src) {
+    return new Promise(function (res) {
+      var i = new Image(), t = setTimeout(function () { res(null); }, PRELOAD_MAX);
+      i.onload = function () { clearTimeout(t); res(src); };
+      i.onerror = function () { clearTimeout(t); res(null); };
+      i.src = src;
+    });
   }
-  function check() {
-    if ((document.readyState === "complete" && imagesReady() && window.__assetsReady === true) || Date.now() - t0 > 15000) finish();
-    else setTimeout(check, 150);
+  var bgs = [], looks = [];
+  for (var n = 1; n <= 8; n++) { bgs.push(DIR + "background" + n + ".jpg"); looks.push(DIR + "look" + n + ".jpg"); }
+
+  /* Loader 1: wait for all 16 pictures (or the time limit) */
+  Promise.all(bgs.concat(looks).map(load)).then(function (ok) {
+    var bgOk = ok.slice(0, 8), lookOk = ok.slice(8);
+    if (!document.body) { document.addEventListener("DOMContentLoaded", function () { stage2(bgOk, lookOk); }); }
+    else stage2(bgOk, lookOk);
+  });
+
+  function stage2(bgOk, lookOk) {
+    var box = document.createElement("div"); box.id = "intro"; box.setAttribute("aria-hidden", "true");
+    var slices = [];
+    for (var k = 0; k < 8; k++) {
+      var a = P[k], b = P[(k + 1) % 8];
+      var s = document.createElement("div"); s.className = "sl";
+      s.style.clipPath = "polygon(50% 50%, " + a[0] + "% " + a[1] + "%, " + b[0] + "% " + b[1] + "%)";
+      if (bgOk[k]) s.style.backgroundImage = 'url("' + bgOk[k] + '")';
+      else s.classList.add("ph");
+      box.appendChild(s); slices.push(s);
+    }
+    var NS = "http://www.w3.org/2000/svg", svg = document.createElementNS(NS, "svg");
+    svg.setAttribute("class", "grid"); svg.setAttribute("viewBox", "0 0 100 100"); svg.setAttribute("preserveAspectRatio", "none");
+    P.forEach(function (p) {
+      var l = document.createElementNS(NS, "line");
+      l.setAttribute("x1", 50); l.setAttribute("y1", 50); l.setAttribute("x2", p[0]); l.setAttribute("y2", p[1]); svg.appendChild(l);
+    });
+    var hand = document.createElementNS(NS, "line"); hand.setAttribute("class", "hand");
+    hand.setAttribute("x1", 50); hand.setAttribute("y1", 50); svg.appendChild(hand);
+    box.appendChild(svg);
+
+    var center = document.createElement("div"); center.className = "center";
+    var faces = document.createElement("div"); faces.className = "faces";
+    var faceEls = lookOk.map(function (src, i) {
+      var f;
+      if (src) { f = document.createElement("img"); f.src = src; f.alt = ""; }
+      else { f = document.createElement("div"); f.className = "ph"; f.textContent = ARROWS[i]; }
+      faces.appendChild(f); return f;
+    });
+    var pct = document.createElement("div"); pct.className = "pct"; pct.textContent = "0%";
+    center.appendChild(faces); center.appendChild(pct); box.appendChild(center);
+    document.body.appendChild(box);
+
+    /* Placeholder numbers sit near the middle of each triangle */
+    slices.forEach(function (s, k) {
+      if (!s.classList.contains("ph")) return;
+      var a = P[k], b = P[(k + 1) % 8];
+      var cx = (50 + a[0] + b[0]) / 3, cy = (50 + a[1] + b[1]) / 3;
+      var tag = document.createElement("span"); tag.textContent = String(k + 1);
+      tag.style.cssText = "position:absolute;left:" + cx + "%;top:" + cy + "%;transform:translate(-50%,-50%);color:rgba(238,240,236,.4);font-family:var(--display);font-size:clamp(1.4rem,4vw,2.6rem)";
+      s.appendChild(tag);
+    });
+
+    /* Loader 1 fades out behind loader 2 */
+    if (L) { L.classList.add("gone"); setTimeout(function () { if (L.parentNode) L.parentNode.removeChild(L); }, 900); }
+
+    var start = Date.now(), done = false, lastFace = -1;
+    function realProgress() {
+      var parts = 0;
+      if (document.readyState !== "loading") parts++;
+      if (document.readyState === "complete") parts++;
+      if (window.__assetsReady === true) parts++;
+      if (!document.fonts || document.fonts.status === "loaded") parts++;
+      return parts / 4;
+    }
+    function step() {
+      if (done) return;
+      var timeP = Math.min(1, (Date.now() - start) / MIN_MS);
+      var p = Math.min(timeP, realProgress());
+      if (Date.now() - t0 > 20000) p = 1; /* never trap a visitor */
+      var s8 = p * 8, k = Math.min(7, Math.floor(s8)), f = s8 - Math.floor(s8);
+      /* Slices fully swept so far are shown */
+      slices.forEach(function (sl, i) { sl.classList.toggle("on", i < Math.floor(s8 + 1e-9)); });
+      /* Hand points at the sweep position along the screen edge */
+      var a = P[k], b = P[(k + 1) % 8];
+      if (p >= 1) { a = P[0]; b = P[0]; f = 0; }
+      hand.setAttribute("x2", a[0] + (b[0] - a[0]) * f); hand.setAttribute("y2", a[1] + (b[1] - a[1]) * f);
+      /* Faces look where the sweep is: 0% up, 12.5% up-right, 25% right ... 100% up again */
+      var face = p >= 1 ? 0 : k;
+      if (face !== lastFace) { if (lastFace >= 0) faceEls[lastFace].classList.remove("on"); faceEls[face].classList.add("on"); lastFace = face; }
+      pct.textContent = Math.round(p * 100) + "%";
+      if (p >= 1) {
+        done = true;
+        setTimeout(function () {
+          box.classList.add("gone"); root.classList.remove("loading");
+          setTimeout(function () { if (box.parentNode) box.parentNode.removeChild(box); }, 900);
+        }, 600);
+        return;
+      }
+      requestAnimationFrame(step);
+    }
+    requestAnimationFrame(step);
   }
-  check();
 })();
 </script>
 
@@ -1392,7 +1511,12 @@
         (token ? "&pageToken=" + encodeURIComponent(token) : "");
       return fetch(u).then(function (r) {
         return r.json().then(function (j) {
-          if (!r.ok) throw new Error((j && j.error && j.error.message) || ("HTTP " + r.status));
+          if (!r.ok) {
+            var er = (j && j.error) || {}, why = [];
+            (er.details || []).forEach(function (d) { if (d.reason) why.push(d.reason); if (d.metadata) why.push(JSON.stringify(d.metadata)); });
+            (er.errors || []).forEach(function (d) { if (d.reason) why.push(d.reason); });
+            throw new Error((er.message || ("HTTP " + r.status)) + (why.length ? " [" + why.join(" | ") + "]" : ""));
+          }
           out = out.concat(j.files || []);
           return j.nextPageToken ? page(j.nextPageToken) : out;
         });

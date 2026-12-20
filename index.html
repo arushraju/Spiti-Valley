@@ -1509,7 +1509,8 @@
         "&fields=" + encodeURIComponent("nextPageToken,files(" + fields + ")") +
         "&orderBy=name&pageSize=1000&supportsAllDrives=true&includeItemsFromAllDrives=true&key=" + encodeURIComponent(DRIVE_API_KEY) +
         (token ? "&pageToken=" + encodeURIComponent(token) : "");
-      return fetch(u).then(function (r) {
+      /* Send the full page address so a key restricted to .../Spiti-Valley/* is accepted */
+      return fetch(u, { referrerPolicy: "no-referrer-when-downgrade" }).then(function (r) {
         return r.json().then(function (j) {
           if (!r.ok) {
             var er = (j && j.error) || {}, why = [];
